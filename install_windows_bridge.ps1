@@ -64,16 +64,35 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to install MT5 bridge dependencies."
 }
 
-$Account = Read-Host "MT5 account number"
-$Server = Read-Host "MT5 server name exactly as displayed in the terminal"
-if ($Account -notmatch "^\d+$") {
-    throw "The account number must contain digits only."
-}
-if ([string]::IsNullOrWhiteSpace($Server)) {
-    throw "The MT5 server name cannot be empty."
-}
+$SessionChoice = Read-Host "Use the account currently logged in to the open MT5 terminal? [Y/n]"
+$UseTerminalSession = [string]::IsNullOrWhiteSpace($SessionChoice) -or `
+    $SessionChoice.Trim().ToLowerInvariant() -eq "y"
 
-& $VenvPython -m mt5_bridge.setup_credentials --account $Account --server $Server --port $Port
+if ($UseTerminalSession) {
+    $TerminalProcess = Get-Process terminal64 -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($TerminalProcess -and $TerminalProcess.Path) {
+        Write-Host "[KingGambit] Detected MT5 terminal: $($TerminalProcess.Path)"
+        & $VenvPython -m mt5_bridge.setup_credentials `
+            --use-terminal-session `
+            --terminal-path $TerminalProcess.Path `
+            --port $Port
+    }
+    else {
+        & $VenvPython -m mt5_bridge.setup_credentials --use-terminal-session --port $Port
+    }
+}
+else {
+    $Account = Read-Host "MT5 account number"
+    $Server = Read-Host "MT5 server name exactly as displayed in the terminal"
+    if ($Account -notmatch "^\d+$") {
+        throw "The account number must contain digits only."
+    }
+    if ([string]::IsNullOrWhiteSpace($Server)) {
+        throw "The MT5 server name cannot be empty."
+    }
+    & $VenvPython -m mt5_bridge.setup_credentials --account $Account --server $Server --port $Port
+}
 if ($LASTEXITCODE -ne 0) {
     throw "Bridge credential configuration failed."
 }

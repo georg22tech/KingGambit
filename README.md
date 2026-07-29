@@ -64,12 +64,14 @@ On the Windows laptop:
 1. Install MetaTrader 5, open it, and confirm your broker account can log in.
 2. Download or clone this repository.
 3. Double-click `install_windows_bridge.bat`.
-4. Enter the MT5 account number, exact server name, and password when prompted.
+4. Press Enter to use the account already logged into the open MT5 terminal.
 5. Record the generated API token and the displayed `http://IP:8765` address.
 6. Start `KingGambit MT5 Bridge` from the Windows desktop and keep its window open.
 
-The installer stores the broker password in Windows Credential Manager and adds
-a Windows Firewall rule for Private networks only.
+In the recommended terminal-session mode, the bridge does not store or transmit
+the broker password. Optional credential-login mode stores the password in
+Windows Credential Manager. The installer adds a Windows Firewall rule for
+Private networks only.
 
 On the Raspberry Pi:
 

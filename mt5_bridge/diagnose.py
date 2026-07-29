@@ -20,13 +20,10 @@ def main():
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     print(f"Account configured: {config.get('account')}")
     print(f"Server configured: {config.get('server')}")
+    print(f"Terminal configured: {config.get('terminal_path') or 'automatic discovery'}")
     print(f"Bridge port: {config.get('port', 8765)}")
-
-    password = keyring.get_password(SERVICE_NAME, PASSWORD_KEY)
-    print(f"Password available in Credential Manager: {'yes' if password else 'NO'}")
-    if not password:
-        print("FAIL: rerun install_windows_bridge.bat as the same Windows user.")
-        return 1
+    use_session = config.get("use_terminal_session", False)
+    print(f"Connection mode: {'open terminal session' if use_session else 'credential login'}")
 
     terminal_path = config.get("terminal_path")
     initialized = (
@@ -45,16 +42,35 @@ def main():
         print(f"Terminal connected: {terminal.connected}")
         print(f"Terminal path: {terminal.path}")
 
-    logged_in = mt5.login(
-        login=int(config["account"]),
-        password=password,
-        server=config["server"],
-        timeout=30_000,
-    )
+    if use_session:
+        current_account = mt5.account_info()
+        logged_in = bool(
+            current_account and int(current_account.login) == int(config["account"])
+        )
+    else:
+        password = keyring.get_password(SERVICE_NAME, PASSWORD_KEY)
+        print(f"Password available in Credential Manager: {'yes' if password else 'NO'}")
+        if not password:
+            print("FAIL: rerun install_windows_bridge.bat as the same Windows user.")
+            mt5.shutdown()
+            return 1
+        logged_in = mt5.login(
+            login=int(config["account"]),
+            password=password,
+            server=config["server"],
+            timeout=30_000,
+        )
     print(f"Account login: {'OK' if logged_in else 'FAILED'}")
     if not logged_in:
         print(f"MT5 error: {mt5.last_error()}")
-        print("Confirm the account number, password, and exact server name in MT5.")
+        if use_session:
+            current = mt5.account_info()
+            print(
+                f"Expected account {config['account']}; "
+                f"terminal account is {current.login if current else 'unavailable'}."
+            )
+        else:
+            print("Confirm the account number, password, and exact server name in MT5.")
         mt5.shutdown()
         return 1
 

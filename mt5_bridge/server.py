@@ -58,9 +58,6 @@ def require_token(authorization: str = Header(default="")):
 
 
 def connect_mt5():
-    password = keyring.get_password(SERVICE_NAME, PASSWORD_KEY)
-    if not password:
-        raise HTTPException(status_code=503, detail="MT5 password is unavailable in Windows Credential Manager.")
     terminal_path = CONFIG.get("terminal_path")
     initialized = (
         mt5.initialize(terminal_path, timeout=30_000)
@@ -72,6 +69,29 @@ def connect_mt5():
             status_code=503,
             detail=f"MT5 terminal initialization failed: {mt5.last_error()}",
         )
+    if CONFIG.get("use_terminal_session", False):
+        account = mt5.account_info()
+        if account is None:
+            mt5.shutdown()
+            raise HTTPException(
+                status_code=503,
+                detail="MT5 terminal has no logged-in account.",
+            )
+        if int(account.login) != int(CONFIG["account"]):
+            mt5.shutdown()
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"MT5 terminal is logged into account {account.login}, "
+                    f"but the bridge expects {CONFIG['account']}."
+                ),
+            )
+        return
+
+    password = keyring.get_password(SERVICE_NAME, PASSWORD_KEY)
+    if not password:
+        mt5.shutdown()
+        raise HTTPException(status_code=503, detail="MT5 password is unavailable in Windows Credential Manager.")
     if not mt5.login(
         login=int(CONFIG["account"]),
         password=password,
