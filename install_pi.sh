@@ -139,6 +139,9 @@ log "Installing $MODE Python dependencies"
 printf '%s\n' "$MODE" > .kinggambit-mode
 
 chmod +x run_pi.sh update_pi.sh
+if [[ -d .git ]]; then
+    git config core.fileMode false
+fi
 mkdir -p "${HOME}/.local/bin"
 ln -sfn "${SCRIPT_DIR}/run_pi.sh" "${HOME}/.local/bin/kinggambit"
 

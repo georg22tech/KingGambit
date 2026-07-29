@@ -9,6 +9,7 @@ cd "$PROJECT_DIR"
     exit 1
 }
 
+git config core.fileMode false
 git pull --ff-only
 MODE="$(cat .kinggambit-mode 2>/dev/null || printf 'headless')"
 exec bash install_pi.sh "--${MODE}"

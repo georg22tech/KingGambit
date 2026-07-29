@@ -84,6 +84,10 @@ Keep both devices on the same trusted private network. Do not expose or
 port-forward bridge port `8765`. The bridge token is stored in
 `~/.config/kinggambit/bridge.json` with user-only permissions.
 
+If the bridge reports HTTP 503, stop the bridge and double-click
+`diagnose_windows_bridge.bat`. It checks Credential Manager, terminal discovery,
+account login, and the exact broker server without printing the password.
+
 ## Data
 
 CSV files require at least 200 chronologically ordered rows with numeric,

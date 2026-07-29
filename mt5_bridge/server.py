@@ -61,13 +61,29 @@ def connect_mt5():
     password = keyring.get_password(SERVICE_NAME, PASSWORD_KEY)
     if not password:
         raise HTTPException(status_code=503, detail="MT5 password is unavailable in Windows Credential Manager.")
-    if not mt5.initialize(
+    terminal_path = CONFIG.get("terminal_path")
+    initialized = (
+        mt5.initialize(terminal_path, timeout=30_000)
+        if terminal_path
+        else mt5.initialize(timeout=30_000)
+    )
+    if not initialized:
+        raise HTTPException(
+            status_code=503,
+            detail=f"MT5 terminal initialization failed: {mt5.last_error()}",
+        )
+    if not mt5.login(
         login=int(CONFIG["account"]),
         password=password,
         server=CONFIG["server"],
         timeout=30_000,
     ):
-        raise HTTPException(status_code=503, detail=f"MT5 connection failed: {mt5.last_error()}")
+        error = mt5.last_error()
+        mt5.shutdown()
+        raise HTTPException(
+            status_code=503,
+            detail=f"MT5 account login failed: {error}",
+        )
 
 
 @app.get("/health", dependencies=[Depends(require_token)])
