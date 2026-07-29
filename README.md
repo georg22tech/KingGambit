@@ -50,7 +50,39 @@ bash update_pi.sh
 ```
 
 For a Pi without a graphical desktop, replace `--desktop` with `--headless`.
-MetaTrader 5 is unavailable on Raspberry Pi; export OHLCV data to CSV instead.
+Direct MetaTrader 5 is unavailable on Raspberry Pi; use the Windows bridge below
+or import OHLCV data from CSV.
+
+## MetaTrader 5 Bridge
+
+The official MT5 Python package requires the Windows MT5 terminal, so KingGambit
+uses a read-only bridge between a Windows laptop and the Raspberry Pi. The bridge
+can search symbols and download historical bars. It cannot place trades.
+
+On the Windows laptop:
+
+1. Install MetaTrader 5, open it, and confirm your broker account can log in.
+2. Download or clone this repository.
+3. Double-click `install_windows_bridge.bat`.
+4. Enter the MT5 account number, exact server name, and password when prompted.
+5. Record the generated API token and the displayed `http://IP:8765` address.
+6. Start `KingGambit MT5 Bridge` from the Windows desktop and keep its window open.
+
+The installer stores the broker password in Windows Credential Manager and adds
+a Windows Firewall rule for Private networks only.
+
+On the Raspberry Pi:
+
+1. Open KingGambit.
+2. Select **Connect MT5 Bridge**.
+3. Enter the Windows bridge address and generated token.
+4. Search the broker's symbols.
+5. Click each instrument you want, choose timeframe/history, and load them for
+   training.
+
+Keep both devices on the same trusted private network. Do not expose or
+port-forward bridge port `8765`. The bridge token is stored in
+`~/.config/kinggambit/bridge.json` with user-only permissions.
 
 ## Data
 

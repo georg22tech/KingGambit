@@ -105,10 +105,45 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(loaded.trainer.gamma, 0.87)
         self.assertEqual(loaded.trainer.optimizer.param_groups[0]["lr"], 0.0025)
 
+    def test_multiple_symbols_train_without_joining_price_series(self):
+        histories = []
+        agent = self.make_agent(
+            update_plots=lambda profits, rewards: histories.append(
+                (list(profits), list(rewards))
+            )
+        )
+        datasets = {
+            "AAA": make_market_data(60),
+            "BBB": make_market_data(60).assign(
+                open=lambda frame: frame["open"] * 10,
+                high=lambda frame: frame["high"] * 10,
+                low=lambda frame: frame["low"] * 10,
+                close=lambda frame: frame["close"] * 10,
+            ),
+        }
+
+        agent.run_training(datasets)
+        result = agent.test_multiple(datasets)
+
+        self.assertTrue(histories)
+        self.assertEqual(len(histories[-1][0]), 1)
+        self.assertIsInstance(result, float)
+
     def test_invalid_dataset_is_rejected_early(self):
         invalid = make_market_data(40).drop(columns=["volume"])
         with self.assertRaisesRegex(ValueError, "missing required columns"):
             Agent.validate_data(invalid)
+
+    def test_dotted_year_first_timestamps_are_accepted(self):
+        data = make_market_data(40)
+        data.insert(
+            0,
+            "date",
+            pd.date_range("2022-01-03", periods=len(data), freq="30min").strftime(
+                "%Y.%m.%d %H:%M"
+            ),
+        )
+        Agent.validate_data(data)
 
 
 if __name__ == "__main__":

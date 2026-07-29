@@ -102,7 +102,17 @@ class Agent:
             raise ValueError("OHLC prices must be greater than zero.")
         time_column = next((name for name in ('date', 'time', 'datetime') if name in data.columns), None)
         if time_column:
-            timestamps = pd.to_datetime(data[time_column], errors='coerce', dayfirst=True)
+            try:
+                timestamps = pd.to_datetime(
+                    data[time_column],
+                    errors='coerce',
+                    format='mixed',
+                    dayfirst=True,
+                )
+            except TypeError:
+                timestamps = data[time_column].map(
+                    lambda value: pd.to_datetime(value, errors='coerce', dayfirst=True)
+                )
             if timestamps.isna().any():
                 raise ValueError(f"Column '{time_column}' contains invalid timestamps.")
             if not timestamps.is_monotonic_increasing:
@@ -460,9 +470,65 @@ class Agent:
         print(f"Action Distribution: Buy:{action_counts[0]}, Sell:{action_counts[1]}, Hold:{action_counts[2]}, Exit:{action_counts[3]}")
         return total_profit_dollars
 
-    def run_training(self, data):
+    def _run_training_single(self, data):
         data = self.add_features(data)
         self.train(data)
+
+    def run_training(self, data):
+        if not isinstance(data, dict):
+            self._run_training_single(data)
+            return
+        if not data:
+            raise ValueError("At least one training dataset is required.")
+
+        original_callback = self.update_plots
+        combined_profits = []
+        combined_rewards = []
+        destroyed_any = False
+        items = list(data.items())
+        self.rng.shuffle(items)
+
+        for _, dataset in items:
+            local_history = {}
+
+            def capture(profits, rewards):
+                local_history["profits"] = list(profits)
+                local_history["rewards"] = list(rewards)
+
+            self.update_plots = capture
+            self.is_destroyed = False
+            self._run_training_single(dataset)
+            destroyed_any = destroyed_any or self.is_destroyed
+            profits = local_history.get("profits", [])
+            rewards = local_history.get("rewards", [])
+            if not combined_profits:
+                combined_profits = [[value] for value in profits]
+                combined_rewards = [[value] for value in rewards]
+            else:
+                for idx, value in enumerate(profits):
+                    if idx < len(combined_profits):
+                        combined_profits[idx].append(value)
+                for idx, value in enumerate(rewards):
+                    if idx < len(combined_rewards):
+                        combined_rewards[idx].append(value)
+            if original_callback:
+                original_callback(
+                    [float(np.mean(values)) for values in combined_profits],
+                    [float(np.mean(values)) for values in combined_rewards],
+                )
+
+        self.update_plots = original_callback
+        self.is_destroyed = destroyed_any
+
+    def test_multiple(self, data):
+        if not isinstance(data, dict):
+            return self.test(data)
+        if not data:
+            raise ValueError("At least one test dataset is required.")
+        profits = {name: float(self.test(dataset)) for name, dataset in data.items()}
+        mean_profit = float(np.mean(list(profits.values())))
+        print(f"Mean profit across {len(profits)} symbols: ${mean_profit:.2f}")
+        return mean_profit
 
     def save(self, path):
         checkpoint = {

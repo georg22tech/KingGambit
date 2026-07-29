@@ -1,8 +1,10 @@
+import json
 import os
 import random
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from pathlib import Path
 
 try:
     import MetaTrader5 as mt5
@@ -23,6 +25,7 @@ from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as Navigation
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -35,6 +38,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -46,6 +51,7 @@ from PySide6.QtWidgets import (
     QWidget,
     QStackedWidget,
 )
+from bridge_client import MT5BridgeClient
 
 class GuiSignals(QObject):
     status_changed = Signal(str)
@@ -56,6 +62,7 @@ class GuiSignals(QObject):
     dataset_label_changed = Signal(str)
     model_label_changed = Signal(str)
     dialog_finished = Signal(object, bool)
+    bridge_datasets_loaded = Signal(object, object, str)
 
 
 class Gui(QMainWindow):
@@ -113,6 +120,8 @@ class Gui(QMainWindow):
         self.allowed_profiles = list(self.feature_profiles)
         self.random_seed = 42
         self.history_lock = threading.Lock()
+        self.bridge_client = None
+        self.bridge_settings_path = Path.home() / ".config" / "kinggambit" / "bridge.json"
 
         self.signals = GuiSignals()
         self.signals.status_changed.connect(self._set_status)
@@ -123,6 +132,7 @@ class Gui(QMainWindow):
         self.signals.dataset_label_changed.connect(self.dataset_label.setText if hasattr(self, "dataset_label") else lambda _: None)
         self.signals.model_label_changed.connect(self.model_label.setText if hasattr(self, "model_label") else lambda _: None)
         self.signals.dialog_finished.connect(self._finish_dialog)
+        self.signals.bridge_datasets_loaded.connect(self._finish_bridge_load)
 
         self.poll_timer = QTimer(self)
         self.poll_timer.setInterval(500)
@@ -336,12 +346,15 @@ class Gui(QMainWindow):
 
         load_csv_btn = QPushButton("Load Dataset (.csv)")
         load_csv_btn.clicked.connect(self._load_dataset_action)
-        load_mt5_btn = QPushButton("Load MT5 Dataset")
+        load_bridge_btn = QPushButton("Connect MT5 Bridge")
+        load_bridge_btn.setObjectName("secondary")
+        load_bridge_btn.clicked.connect(self._load_bridge_dataset_action)
+        load_mt5_btn = QPushButton("Direct MT5 (Windows)")
         load_mt5_btn.setObjectName("secondary")
         load_mt5_btn.clicked.connect(self._load_mt5_dataset_action)
         if mt5 is None:
             load_mt5_btn.setEnabled(False)
-            load_mt5_btn.setToolTip("MetaTrader 5 is unavailable on this platform.")
+            load_mt5_btn.setToolTip("Use the MT5 Bridge when running on Raspberry Pi.")
         load_model_btn = QPushButton("Load Trained Model (.pth)")
         load_model_btn.setObjectName("secondary")
         load_model_btn.clicked.connect(self._load_model_action)
@@ -349,6 +362,7 @@ class Gui(QMainWindow):
         layout.addWidget(self.dataset_label)
         layout.addWidget(self.model_label)
         layout.addWidget(load_csv_btn)
+        layout.addWidget(load_bridge_btn)
         layout.addWidget(load_mt5_btn)
         layout.addWidget(load_model_btn)
         return group
@@ -578,6 +592,155 @@ class Gui(QMainWindow):
             self._set_status("Dataset loaded successfully.")
         except Exception as exc:
             self._show_error("Error", f"Failed to load dataset: {exc}")
+
+    def _load_bridge_settings(self):
+        defaults = {"url": "http://WINDOWS-LAPTOP-IP:8765", "token": ""}
+        try:
+            if self.bridge_settings_path.exists():
+                defaults.update(json.loads(self.bridge_settings_path.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            pass
+        return defaults
+
+    def _save_bridge_settings(self, url, token):
+        self.bridge_settings_path.parent.mkdir(parents=True, exist_ok=True)
+        self.bridge_settings_path.write_text(
+            json.dumps({"url": url, "token": token}, indent=2),
+            encoding="utf-8",
+        )
+        try:
+            os.chmod(self.bridge_settings_path, 0o600)
+        except OSError:
+            pass
+
+    def _load_bridge_dataset_action(self):
+        settings = self._load_bridge_settings()
+        dialog = QDialog(self)
+        dialog.setWindowTitle("MetaTrader 5 Bridge")
+        dialog.resize(700, 680)
+        layout = QVBoxLayout(dialog)
+
+        connection_form = QFormLayout()
+        url_entry = self._make_line_edit(settings["url"])
+        token_entry = self._make_line_edit(settings["token"])
+        token_entry.setEchoMode(QLineEdit.Password)
+        connection_form.addRow("Windows Bridge URL", url_entry)
+        connection_form.addRow("Bridge Token", token_entry)
+        layout.addLayout(connection_form)
+
+        network_note = QLabel(
+            "The bridge is read-only. Use it only on a trusted private network and never port-forward its port."
+        )
+        network_note.setWordWrap(True)
+        network_note.setObjectName("subtitle")
+        layout.addWidget(network_note)
+
+        search_row = QHBoxLayout()
+        search_entry = self._make_line_edit("")
+        search_entry.setPlaceholderText("Search symbols, descriptions, or market groups")
+        search_btn = QPushButton("Connect & Search")
+        search_row.addWidget(search_entry, 1)
+        search_row.addWidget(search_btn)
+        layout.addLayout(search_row)
+
+        symbol_list = QListWidget()
+        symbol_list.setSelectionMode(QAbstractItemView.MultiSelection)
+        layout.addWidget(symbol_list, 1)
+
+        options_form = QFormLayout()
+        timeframe_combo = QComboBox()
+        timeframe_combo.addItems(["M1", "M5", "M15", "M30", "H1", "H4", "D1"])
+        timeframe_combo.setCurrentText("M30")
+        days_entry = self._make_line_edit("365")
+        options_form.addRow("Timeframe", timeframe_combo)
+        options_form.addRow("History Days", days_entry)
+        layout.addLayout(options_form)
+
+        button_row = QHBoxLayout()
+        load_btn = QPushButton("Load Selected Symbols")
+        load_btn.setEnabled(False)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.setObjectName("secondary")
+        button_row.addWidget(load_btn)
+        button_row.addWidget(cancel_btn)
+        layout.addLayout(button_row)
+
+        def connect_and_search():
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                client = MT5BridgeClient(url_entry.text(), token_entry.text())
+                health = client.health()
+                results = client.search_symbols(search_entry.text().strip(), limit=2000)
+                symbol_list.clear()
+                for result in results:
+                    description = result.get("description") or result.get("path") or ""
+                    item = QListWidgetItem(f"{result['name']}  |  {description}")
+                    item.setData(Qt.UserRole, result["name"])
+                    symbol_list.addItem(item)
+                self.bridge_client = client
+                self._save_bridge_settings(client.base_url, client.token)
+                load_btn.setEnabled(bool(results))
+                self._set_status(
+                    f"MT5 bridge connected to {health.get('server', 'server')}; "
+                    f"{len(results)} symbols found."
+                )
+            except Exception as exc:
+                load_btn.setEnabled(False)
+                self._show_error("MT5 Bridge Error", str(exc))
+            finally:
+                QApplication.restoreOverrideCursor()
+
+        def load_selected():
+            selected = [item.data(Qt.UserRole) for item in symbol_list.selectedItems()]
+            if not selected:
+                self._show_error("Selection Required", "Select at least one symbol from the list.")
+                return
+            try:
+                days = int(days_entry.text().strip())
+                if not 1 <= days <= 3650:
+                    raise ValueError
+            except ValueError:
+                self._show_error("Invalid History", "History days must be between 1 and 3650.")
+                return
+            load_btn.setEnabled(False)
+            search_btn.setEnabled(False)
+            self._set_status(f"Downloading {len(selected)} MT5 symbols from the Windows bridge...")
+            threading.Thread(
+                target=self._bridge_loader_thread,
+                args=(
+                    self.bridge_client,
+                    selected,
+                    timeframe_combo.currentText(),
+                    days,
+                    dialog,
+                ),
+                daemon=True,
+            ).start()
+
+        search_btn.clicked.connect(connect_and_search)
+        search_entry.returnPressed.connect(connect_and_search)
+        load_btn.clicked.connect(load_selected)
+        cancel_btn.clicked.connect(dialog.reject)
+        dialog.exec()
+
+    def _bridge_loader_thread(self, client, symbols, timeframe, days, dialog):
+        try:
+            datasets = {}
+            for symbol in symbols:
+                data = client.get_bars(symbol, timeframe=timeframe, days=days)
+                self.agent_class.validate_data(data, minimum_rows=200)
+                datasets[symbol] = data
+            label = f"Dataset: MT5 Bridge ({len(datasets)} symbols, {timeframe})"
+            self.signals.bridge_datasets_loaded.emit(datasets, dialog, label)
+        except Exception as exc:
+            self.signals.error_dialog.emit("MT5 Bridge Error", str(exc))
+            self.signals.dialog_finished.emit(dialog, False)
+
+    def _finish_bridge_load(self, datasets, dialog, label):
+        self.loaded_data = datasets
+        self.dataset_label.setText(label)
+        self._set_status(f"Loaded {len(datasets)} symbols. Ready for multi-symbol training.")
+        dialog.accept()
 
     def _load_mt5_dataset_action(self):
         if mt5 is None:
@@ -871,6 +1034,14 @@ class Gui(QMainWindow):
         return new_population
 
     def _split_dataset(self, data_df):
+        if isinstance(data_df, dict):
+            train_sets = {}
+            validation_sets = {}
+            test_sets = {}
+            for name, dataset in data_df.items():
+                train_sets[name], validation_sets[name], test_sets[name] = self._split_dataset(dataset)
+            return train_sets, validation_sets, test_sets
+
         self.agent_class.validate_data(data_df, minimum_rows=200)
         train_end = int(len(data_df) * 0.70)
         validation_end = int(len(data_df) * 0.85)
@@ -1045,7 +1216,7 @@ class Gui(QMainWindow):
         if agent.is_destroyed:
             score = -1000000.0 + agent.steps_survived
         else:
-            test_results = agent.test(validation_data)
+            test_results = agent.test_multiple(validation_data)
             try:
                 score = float(test_results)
             except Exception:
@@ -1117,7 +1288,7 @@ class Gui(QMainWindow):
         else:
             agent.start_cash = config["start_cash"]
             agent.positionsize = config["position_size"]
-            score = float(agent.test(validation_data))
+            score = float(agent.test_multiple(validation_data))
 
         return score, agent
 
@@ -1169,7 +1340,7 @@ class Gui(QMainWindow):
                 )
                 final_agent.positionsize = best_config["position_size"]
                 final_agent.set_model_state(best_state)
-                final_test_score = final_agent.test(test_data)
+                final_test_score = final_agent.test_multiple(test_data)
                 self.allowed_profiles = [best_config["feature_profile"]]
                 self.signals.status_changed.emit(
                     f"Optuna complete! Validation: ${best_score:.2f} | "
@@ -1271,7 +1442,7 @@ class Gui(QMainWindow):
                 seed=best_config["seed"],
             )
             final_agent.set_model_state(best_model_state)
-            final_test_score = final_agent.test(test_data)
+            final_test_score = final_agent.test_multiple(test_data)
             self.signals.status_changed.emit(
                 f"Evolution Complete! Validation: ${best_overall_score:.2f} | "
                 f"Held-out test: ${final_test_score:.2f} | Best Profile: {best_profile} | "
@@ -1446,7 +1617,12 @@ class Gui(QMainWindow):
                 test_agent.load(self.loaded_model_path)
                 test_agent.start_cash = start_cash
                 test_agent.positionsize = position_size
-                profits.append(test_agent.test(data=self.loaded_data.copy()))
+                test_data = (
+                    {name: dataset.copy() for name, dataset in self.loaded_data.items()}
+                    if isinstance(self.loaded_data, dict)
+                    else self.loaded_data.copy()
+                )
+                profits.append(test_agent.test_multiple(test_data))
 
             avg_profit = float(np.mean(profits))
             last_profit = profits[-1]
