@@ -165,7 +165,7 @@ class Gui(QMainWindow):
             }
             QWidget {
                 color: #e5eef8;
-                font-family: "Segoe UI";
+                font-family: "DejaVu Sans";
                 font-size: 11pt;
             }
             QFrame#card, QGroupBox {
@@ -182,8 +182,10 @@ class Gui(QMainWindow):
             QGroupBox::title {
                 subcontrol-origin: margin;
                 left: 14px;
-                padding: 0 6px;
-                color: #87d7ff;
+                padding: 3px 8px;
+                color: #000000;
+                background: #c9ecff;
+                border-radius: 6px;
             }
             QLabel#title {
                 font-size: 24pt;
@@ -191,23 +193,37 @@ class Gui(QMainWindow):
                 color: #f6fbff;
             }
             QLabel#subtitle {
-                color: #94abc5;
+                color: #000000;
+                background: #dcecf7;
+                border-radius: 7px;
+                padding: 5px 7px;
                 font-size: 11pt;
             }
             QLabel#statusPill {
-                background: #132742;
-                border: 1px solid #2b4d78;
+                background: #d8f1ff;
+                border: 1px solid #6c91ad;
                 border-radius: 12px;
                 padding: 8px 12px;
-                color: #d9f2ff;
+                color: #000000;
                 font-weight: 600;
             }
-            QLineEdit, QTextEdit {
-                background: #08111f;
-                border: 1px solid #28405f;
+            QLineEdit, QTextEdit, QComboBox, QListWidget {
+                background: #ffffff;
+                color: #000000;
+                border: 1px solid #6c829b;
                 border-radius: 10px;
                 padding: 8px 10px;
                 selection-background-color: #3aa3ff;
+                selection-color: #000000;
+            }
+            QLineEdit::placeholder {
+                color: #3d4650;
+            }
+            QComboBox QAbstractItemView {
+                background: #ffffff;
+                color: #000000;
+                selection-background-color: #b9e3ff;
+                selection-color: #000000;
             }
             QPushButton {
                 background: #1b7fff;
@@ -317,7 +333,7 @@ class Gui(QMainWindow):
         layout.setSpacing(12)
 
         header = QLabel("Population Telemetry")
-        header.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
+        header.setFont(QFont("DejaVu Sans", 16, QFont.Weight.Bold))
         layout.addWidget(header)
 
         self.fig, axes = plt.subplots(2, 1, figsize=(12, 8))

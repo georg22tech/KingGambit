@@ -104,7 +104,7 @@ if [[ "$SKIP_SYSTEM_PACKAGES" -eq 0 ]]; then
     command -v sudo >/dev/null 2>&1 || fail "sudo is required for system package installation."
     system_packages=(python3 python3-venv python3-pip ca-certificates git)
     if [[ "$MODE" == "desktop" ]]; then
-        system_packages+=(libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0)
+        system_packages+=(fonts-dejavu-core libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0)
     fi
     log "Installing Raspberry Pi OS packages"
     sudo apt-get update

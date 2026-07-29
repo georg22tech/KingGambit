@@ -11,4 +11,4 @@ cd "$PROJECT_DIR"
 
 git pull --ff-only
 MODE="$(cat .kinggambit-mode 2>/dev/null || printf 'headless')"
-exec bash install_pi.sh "--${MODE}" --skip-system-packages
+exec bash install_pi.sh "--${MODE}"
